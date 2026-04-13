@@ -24,12 +24,12 @@ npm install
 npm start
 ```
 
-App runs at http://localhost:3000
+App runs at http://localhost:5173
 
 ## Updating the Saudi Aramco CP
 
 Saudi Aramco announces CP prices at the start of each month.
-Add the new entry to `src/data/cpData.js`:
+Add the new entry to `src/data/cpData.jsx`:
 
 ```js
 { date: '2026-05-01', value: 515 },  // May 2026 CP
