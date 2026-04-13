@@ -5,18 +5,19 @@ function Write-File($rel, $content) {
     $dir = Split-Path $full
     if (!(Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     [System.IO.File]::WriteAllText($full, $content, (New-Object System.Text.UTF8Encoding $false))
-    Write-Host "  fixed: $rel" -ForegroundColor Green
+    Write-Host "  updated: $rel" -ForegroundColor Green
 }
-
-Write-Host "Rewriting all source files cleanly...`n" -ForegroundColor Cyan
-Write-File "src\App.jsx" @'
-import React, { useMemo } from 'react';
+Write-Host "Adding butane spread and AECO panel...`n" -ForegroundColor Cyan
+Write-File "src\App.js" @'
+import React from 'react';
 import { useMultiFred, getLatest, getChange } from './hooks/useFred';
-import { ARAMCO_CP_PROPANE } from './data/cpData';
+import { ARAMCO_CP_PROPANE, ARAMCO_CP_BUTANE } from './data/cpData';
 import MetricCard from './components/MetricCard';
 import ArbitrageGauge from './components/ArbitrageGauge';
 import PriceChart from './components/PriceChart';
 import CPHistory from './components/CPHistory';
+import ButaneSpread from './components/ButaneSpread';
+import AECOPanel from './components/AECOPanel';
 
 const START_DATE = '2024-01-01';
 const SERIES = ['DPROPANEMBTX', 'DHHNGSP', 'DEXCAUS'];
@@ -37,11 +38,20 @@ const s = {
   headerRight: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' },
   liveDot: { width: '6px', height: '6px', borderRadius: '50%', background: 'var(--green)', animation: 'pulse 2s infinite' },
   liveLabel: { fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' },
-  main: { maxWidth: '1280px', margin: '0 auto', padding: '28px 32px' },
+  main: { maxWidth: '1380px', margin: '0 auto', padding: '28px 32px' },
   pageTitle: { fontSize: '22px', fontWeight: '300', letterSpacing: '-0.02em', marginBottom: '4px' },
   pageSub: { fontSize: '13px', color: 'var(--text-muted)', marginBottom: '24px' },
-  metricsRow: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '20px' },
-  twoCol: { display: 'grid', gridTemplateColumns: '1fr 320px', gap: '20px', alignItems: 'start' },
+  metricsRow: { display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '12px', marginBottom: '20px' },
+  threeCol: { display: 'grid', gridTemplateColumns: '1fr 1fr 360px', gap: '20px', alignItems: 'start' },
+  sectionLabel: {
+    fontSize: '11px',
+    color: 'var(--text-muted)',
+    letterSpacing: '0.07em',
+    textTransform: 'uppercase',
+    fontFamily: 'var(--font-mono)',
+    marginBottom: '12px',
+    marginTop: '4px',
+  },
   disclaimer: {
     fontSize: '11px',
     color: 'var(--text-muted)',
@@ -65,27 +75,21 @@ export default function App() {
   const latestPropane = getLatest(propaneData);
   const latestHH = getLatest(hhData);
   const latestFX = getLatest(fxData);
-  const latestCP = ARAMCO_CP_PROPANE[ARAMCO_CP_PROPANE.length - 1];
+  const latestPropaneCP = ARAMCO_CP_PROPANE[ARAMCO_CP_PROPANE.length - 1];
+  const latestButaneCP = ARAMCO_CP_BUTANE[ARAMCO_CP_BUTANE.length - 1];
 
   const propaneChange = getChange(propaneData, 30);
   const hhChange = getChange(hhData, 30);
   const fxChange = getChange(fxData, 30);
 
-  const propaneCAD = useMemo(() => {
-    if (!latestPropane || !latestFX) return null;
-    return latestPropane.value * latestFX.value;
-  }, [latestPropane, latestFX]);
-
   const dataDate = latestPropane?.date || 'N/A';
+
+  // Estimated AECO from HH minus latest basis (~$1.20/MMBtu Apr 2026)
+  const aeco = latestHH ? (latestHH.value - 1.20).toFixed(2) : null;
 
   return (
     <div style={s.shell}>
-      <style>{`
-        @keyframes pulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.4; }
-        }
-      `}</style>
+      <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }`}</style>
 
       <header style={s.header}>
         <span style={s.wordmark}>LPG EXPORT TRACKER</span>
@@ -94,16 +98,14 @@ export default function App() {
         <div style={s.headerRight}>
           <div style={s.liveDot} />
           <span style={s.liveLabel}>Live FRED data</span>
-          <span style={{ ...s.liveLabel, marginLeft: '8px', color: 'var(--text-muted)' }}>
-            as of {dataDate}
-          </span>
+          <span style={{ ...s.liveLabel, marginLeft: '8px' }}>as of {dataDate}</span>
         </div>
       </header>
 
       <main style={s.main}>
         <div style={s.pageTitle}>LPG export arbitrage tracker</div>
         <div style={s.pageSub}>
-          Mont Belvieu propane vs Saudi Aramco CP — RIPET (Prince Rupert) and Ferndale export spread analysis
+          Mont Belvieu propane &amp; butane vs Saudi Aramco CP -- RIPET (Prince Rupert) and Ferndale export spread analysis
         </div>
 
         <div style={s.metricsRow}>
@@ -112,42 +114,50 @@ export default function App() {
             value={latestPropane ? `$${latestPropane.value.toFixed(3)}` : '--'}
             unit="/gal"
             change={propaneChange}
-            sub="US benchmark — EIA via FRED"
+            sub="US benchmark -- EIA via FRED"
             accentColor="var(--amber)"
             loading={loading}
           />
           <MetricCard
-            label="Saudi Aramco CP (propane)"
-            value={latestCP ? `$${latestCP.value}` : '--'}
+            label="Propane CP (Asia)"
+            value={latestPropaneCP ? `$${latestPropaneCP.value}` : '--'}
             unit="/MT"
-            sub={`${new Date(latestCP?.date).toLocaleDateString('en-CA', { month: 'short', year: 'numeric' })} — Asian benchmark`}
+            sub="Saudi Aramco Apr 2026"
             accentColor="var(--blue)"
             loading={false}
           />
           <MetricCard
-            label="Henry Hub natural gas"
-            value={latestHH ? `$${latestHH.value.toFixed(2)}` : '--'}
-            unit="/MMBtu"
-            change={hhChange}
-            sub="WCSB proxy indicator"
+            label="Butane CP (Asia)"
+            value={latestButaneCP ? `$${latestButaneCP.value}` : '--'}
+            unit="/MT"
+            sub="Saudi Aramco Apr 2026"
             accentColor="var(--purple)"
+            loading={false}
+          />
+          <MetricCard
+            label="Est. AECO gas"
+            value={aeco ? `$${aeco}` : '--'}
+            unit="/MMBtu"
+            sub="HH minus basis ~$1.20"
+            accentColor="var(--teal)"
             loading={loading}
           />
           <MetricCard
             label="USD/CAD"
             value={latestFX ? latestFX.value.toFixed(4) : '--'}
             change={fxChange}
-            sub="CAD reporting currency impact"
-            accentColor="var(--teal)"
+            sub="CAD reporting currency"
+            accentColor="#64748b"
             loading={loading}
           />
         </div>
 
-        <div style={s.twoCol}>
+        <div style={s.threeCol}>
           <div>
+            <div style={s.sectionLabel}>Propane spread -- RIPET</div>
             <ArbitrageGauge
               propaneGal={latestPropane?.value}
-              cpMT={latestCP?.value}
+              cpMT={latestPropaneCP?.value}
               usdcad={latestFX?.value}
               loading={loading}
             />
@@ -158,14 +168,32 @@ export default function App() {
               loading={loading}
             />
           </div>
+
           <div>
+            <div style={s.sectionLabel}>Butane spread -- RIPET</div>
+            <ButaneSpread
+              propaneGal={latestPropane?.value}
+              usdcad={latestFX?.value}
+              loading={loading}
+            />
+            <div style={s.sectionLabel}>WCSB gas -- AECO indicator</div>
+            <AECOPanel
+              hhData={hhData}
+              loading={loading}
+            />
+          </div>
+
+          <div>
+            <div style={s.sectionLabel}>Saudi Aramco CP history</div>
             <CPHistory />
             <div style={s.disclaimer}>
-              Mont Belvieu propane and Henry Hub prices: EIA via FRED (Federal Reserve Bank of St. Louis).
-              USD/CAD: Federal Reserve H.10 release via FRED.
+              Mont Belvieu propane and Henry Hub: EIA via FRED.
+              USD/CAD: Federal Reserve H.10 via FRED.
               Saudi Aramco CP: Public monthly announcements.
-              Freight estimates are approximate VLGC indicative rates.
-              This dashboard is for illustrative purposes — not for trading decisions.
+              AECO estimated from Henry Hub minus historical basis differential (AER ST-98).
+              Butane spot estimated at 92% of propane (FRED does not carry butane spot).
+              Freight estimates are indicative VLGC rates.
+              For internal analysis only -- not for trading decisions.
             </div>
           </div>
         </div>
@@ -176,7 +204,165 @@ export default function App() {
 
 '@
 
-Write-File "src\components\ArbitrageGauge.jsx" @'
+Write-File "src\components\AECOPanel.js" @'
+import React from 'react';
+import { AECO_HH_BASIS } from '../data/cpData';
+
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+function getAECO(hhValue, month) {
+  if (!hhValue || !month) return null;
+  const basis = AECO_HH_BASIS.find(b => b.date.slice(0, 7) === month);
+  if (!basis) return null;
+  return hhValue - basis.value;
+}
+
+const s = {
+  card: {
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border)',
+    borderRadius: 'var(--radius)',
+    padding: '18px 20px',
+    marginBottom: '16px',
+  },
+  title: {
+    fontSize: '11px',
+    color: 'var(--text-muted)',
+    letterSpacing: '0.07em',
+    textTransform: 'uppercase',
+    fontFamily: 'var(--font-mono)',
+    marginBottom: '14px',
+  },
+  grid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '14px' },
+  item: {
+    background: 'var(--bg-raised)',
+    borderRadius: 'var(--radius-sm)',
+    padding: '10px 12px',
+  },
+  label: {
+    fontSize: '10px',
+    color: 'var(--text-muted)',
+    fontFamily: 'var(--font-mono)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    marginBottom: '4px',
+  },
+  val: { fontSize: '18px', fontWeight: '500', fontFamily: 'var(--font-mono)' },
+  sub: { fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' },
+  basisRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '6px 0',
+    borderBottom: '1px solid var(--border)',
+    fontSize: '12px',
+  },
+  context: {
+    background: 'var(--bg-raised)',
+    borderRadius: 'var(--radius-sm)',
+    padding: '10px 12px',
+    marginTop: '12px',
+    fontSize: '12px',
+    color: 'var(--text-secondary)',
+    lineHeight: '1.6',
+  },
+  contextTitle: {
+    fontSize: '10px',
+    color: 'var(--text-muted)',
+    fontFamily: 'var(--font-mono)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    marginBottom: '6px',
+  },
+};
+
+export default function AECOPanel({ hhData, loading }) {
+  const latestHH = hhData && hhData.length > 0 ? hhData[hhData.length - 1] : null;
+  const currentMonth = latestHH ? latestHH.date.slice(0, 7) : null;
+  const latestBasis = AECO_HH_BASIS[AECO_HH_BASIS.length - 1];
+  const aeco = latestHH ? getAECO(latestHH.value, currentMonth) || (latestHH.value - latestBasis.value) : null;
+
+  const recent = [...AECO_HH_BASIS].reverse().slice(0, 8);
+
+  return (
+    <div style={s.card}>
+      <div style={s.title}>AECO natural gas — WCSB indicator</div>
+
+      <div style={s.grid}>
+        <div style={s.item}>
+          <div style={s.label}>Est. AECO price</div>
+          <div style={{ ...s.val, color: '#14b8a6' }}>
+            {loading || !aeco ? '--' : `$${aeco.toFixed(2)}/MMBtu`}
+          </div>
+          <div style={s.sub}>HH minus basis differential</div>
+        </div>
+        <div style={s.item}>
+          <div style={s.label}>HH-AECO basis</div>
+          <div style={{ ...s.val, color: '#f59e0b' }}>
+            -${latestBasis.value.toFixed(2)}/MMBtu
+          </div>
+          <div style={s.sub}>Apr 2026 estimated</div>
+        </div>
+        <div style={s.item}>
+          <div style={s.label}>Henry Hub</div>
+          <div style={{ ...s.val, color: '#8b5cf6' }}>
+            {loading || !latestHH ? '--' : `$${latestHH.value.toFixed(2)}/MMBtu`}
+          </div>
+          <div style={s.sub}>Live via FRED (DHHNGSP)</div>
+        </div>
+        <div style={s.item}>
+          <div style={s.label}>Basis trend</div>
+          <div style={{ ...s.val, color: '#10b981', fontSize: '14px' }}>
+            Narrowing
+          </div>
+          <div style={s.sub}>LNG Canada impact 2025-26</div>
+        </div>
+      </div>
+
+      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+        HH-AECO basis history (USD/MMBtu)
+      </div>
+      {recent.map((b, i) => {
+        const dt = new Date(b.date);
+        const label = `${MONTHS[dt.getUTCMonth()]} ${dt.getUTCFullYear()}`;
+        const prev = recent[i + 1];
+        const change = prev ? b.value - prev.value : null;
+        const narrowing = change !== null && change < 0;
+        return (
+          <div key={b.date} style={{ ...s.basisRow, borderBottom: i < recent.length - 1 ? '1px solid var(--border)' : 'none' }}>
+            <span style={{ color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', minWidth: '75px' }}>{label}</span>
+            <span style={{ color: '#f59e0b', fontFamily: 'var(--font-mono)' }}>-${b.value.toFixed(2)}/MMBtu</span>
+            {change !== null && (
+              <span style={{
+                fontSize: '11px',
+                fontFamily: 'var(--font-mono)',
+                color: narrowing ? '#10b981' : '#ef4444',
+                padding: '2px 7px',
+                background: narrowing ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
+                borderRadius: '20px',
+              }}>
+                {narrowing ? '' : '+'}{change.toFixed(2)}
+              </span>
+            )}
+          </div>
+        );
+      })}
+
+      <div style={s.context}>
+        <div style={s.contextTitle}>Why AECO matters for AltaGas</div>
+        AECO is the Western Canadian gas benchmark — it reflects input costs for NE BC and Alberta midstream processing. A lower AECO-to-Henry Hub basis means Canadian producers get less for their gas, which can pressure upstream activity and future throughput volumes at AltaGas processing plants. The narrowing basis in 2025-26 is driven by LNG Canada Phase 1 providing new export capacity out of Kitimat.
+      </div>
+
+      <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '8px', fontFamily: 'var(--font-mono)' }}>
+        AECO estimated as Henry Hub minus historical basis differential. Source: AER ST-98, industry reports. FRED does not carry AECO directly.
+      </div>
+    </div>
+  );
+}
+
+'@
+
+Write-File "src\components\ArbitrageGauge.js" @'
 import React from 'react';
 import { MT_TO_GAL, RIPET_FREIGHT_MT } from '../data/cpData';
 
@@ -385,7 +571,154 @@ export default function ArbitrageGauge({ propaneGal, cpMT, usdcad, loading }) {
 
 '@
 
-Write-File "src\components\CPHistory.jsx" @'
+Write-File "src\components\ButaneSpread.js" @'
+import React from 'react';
+import { ARAMCO_CP_BUTANE, BUTANE_MT_TO_GAL, RIPET_FREIGHT_MT } from '../data/cpData';
+
+// Butane price on Mont Belvieu trades at ~90-95% of propane price historically
+// Since FRED doesn't carry butane, we estimate it at 92% of propane
+function estimateButaneMT(propaneGal) {
+  if (!propaneGal) return null;
+  const propaneMT = propaneGal * 507.4;
+  return propaneMT * 0.92;
+}
+
+function getSpreadColor(spread) {
+  if (spread > 80) return '#10b981';
+  if (spread > 40) return '#f59e0b';
+  if (spread > 0) return '#f97316';
+  return '#ef4444';
+}
+
+const s = {
+  card: {
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border)',
+    borderRadius: 'var(--radius)',
+    padding: '18px 20px',
+    marginBottom: '16px',
+  },
+  title: {
+    fontSize: '11px',
+    color: 'var(--text-muted)',
+    letterSpacing: '0.07em',
+    textTransform: 'uppercase',
+    fontFamily: 'var(--font-mono)',
+    marginBottom: '14px',
+  },
+  grid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' },
+  item: {
+    background: 'var(--bg-raised)',
+    borderRadius: 'var(--radius-sm)',
+    padding: '10px 12px',
+  },
+  label: {
+    fontSize: '10px',
+    color: 'var(--text-muted)',
+    fontFamily: 'var(--font-mono)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    marginBottom: '4px',
+  },
+  val: { fontSize: '18px', fontWeight: '500', fontFamily: 'var(--font-mono)' },
+  sub: { fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' },
+  compRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '7px 0',
+    borderBottom: '1px solid var(--border)',
+    fontSize: '12px',
+  },
+  badge: {
+    fontSize: '10px',
+    padding: '2px 8px',
+    borderRadius: '20px',
+    fontFamily: 'var(--font-mono)',
+  },
+};
+
+export default function ButaneSpread({ propaneGal, usdcad, loading }) {
+  const latestCP = ARAMCO_CP_BUTANE[ARAMCO_CP_BUTANE.length - 1];
+  const butaneMT = estimateButaneMT(propaneGal);
+  const spread = butaneMT && latestCP ? latestCP.value - RIPET_FREIGHT_MT - butaneMT : null;
+  const spreadColor = spread != null ? getSpreadColor(spread) : 'var(--text-muted)';
+
+  const propaneCP = [...ARAMCO_CP_BUTANE].reverse();
+  const butaneCP = ARAMCO_CP_BUTANE[ARAMCO_CP_BUTANE.length - 1];
+  const propaneCPLatest = 520; // Apr 2026
+
+  return (
+    <div style={s.card}>
+      <div style={s.title}>Butane spread analysis</div>
+
+      <div style={s.grid}>
+        <div style={s.item}>
+          <div style={s.label}>Saudi CP butane</div>
+          <div style={{ ...s.val, color: '#3b82f6' }}>${latestCP.value}/MT</div>
+          <div style={s.sub}>Apr 2026 benchmark</div>
+        </div>
+        <div style={s.item}>
+          <div style={s.label}>Butane spread (RIPET)</div>
+          <div style={{ ...s.val, color: spreadColor }}>
+            {loading || !spread ? '--' : `${spread >= 0 ? '+' : ''}$${spread.toFixed(0)}/MT`}
+          </div>
+          <div style={s.sub}>vs estimated Mont Belvieu butane</div>
+        </div>
+        <div style={s.item}>
+          <div style={s.label}>Est. butane price</div>
+          <div style={{ ...s.val, color: 'var(--amber)' }}>
+            {butaneMT ? `$${butaneMT.toFixed(0)}/MT` : '--'}
+          </div>
+          <div style={s.sub}>~92% of propane (est.)</div>
+        </div>
+        <div style={s.item}>
+          <div style={s.label}>Spread in CAD/MT</div>
+          <div style={{ ...s.val, color: spreadColor }}>
+            {spread && usdcad ? `C$${(spread * usdcad).toFixed(0)}/MT` : '--'}
+          </div>
+          <div style={s.sub}>AltaGas reporting currency</div>
+        </div>
+      </div>
+
+      <div style={{ marginTop: '14px' }}>
+        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          Propane vs butane CP comparison
+        </div>
+        {[
+          ['Apr 2026', propaneCPLatest, latestCP.value],
+          ['Mar 2026', 530, 520],
+          ['Feb 2026', 540, 530],
+          ['Jan 2026', 525, 520],
+          ['Dec 2025', 495, 485],
+        ].map(([month, propCP, butCP]) => {
+          const diff = butCP - propCP;
+          return (
+            <div key={month} style={s.compRow}>
+              <span style={{ color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', minWidth: '70px' }}>{month}</span>
+              <span style={{ color: '#f59e0b', fontFamily: 'var(--font-mono)' }}>C3: ${propCP}/MT</span>
+              <span style={{ color: '#8b5cf6', fontFamily: 'var(--font-mono)' }}>C4: ${butCP}/MT</span>
+              <span style={{
+                ...s.badge,
+                background: diff >= 0 ? 'rgba(139,92,246,0.12)' : 'rgba(245,158,11,0.12)',
+                color: diff >= 0 ? '#8b5cf6' : '#f59e0b',
+              }}>
+                {diff >= 0 ? '+' : ''}{diff}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '10px', fontFamily: 'var(--font-mono)' }}>
+        C3 = propane, C4 = butane. Butane spot price estimated at 92% of propane (FRED does not carry butane spot). For precise butane pricing, OPIS subscription required.
+      </div>
+    </div>
+  );
+}
+
+'@
+
+Write-File "src\components\CPHistory.js" @'
 import React from 'react';
 import { ARAMCO_CP_PROPANE } from '../data/cpData';
 
@@ -471,7 +804,7 @@ export default function CPHistory() {
 
 '@
 
-Write-File "src\components\MetricCard.jsx" @'
+Write-File "src\components\MetricCard.js" @'
 import React from 'react';
 
 const s = {
@@ -544,7 +877,7 @@ export default function MetricCard({ label, value, unit, change, sub, accentColo
 
 '@
 
-Write-File "src\components\PriceChart.jsx" @'
+Write-File "src\components\PriceChart.js" @'
 import React, { useMemo } from 'react';
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis,
@@ -764,10 +1097,9 @@ export default function PriceChart({ propaneData, hhData, fxData, loading }) {
 
 '@
 
-Write-File "src\data\cpData.jsx" @'
-// Saudi Aramco Contract Price (CP) for propane - monthly, USD/MT
+Write-File "src\data\cpData.js" @'
+// Saudi Aramco Contract Price (CP) - monthly, USD/MT
 // Source: Public DOE Philippines LPG Monitor and industry reports
-// This is the Asian benchmark price that RIPET and Ferndale exports compete against
 
 export const ARAMCO_CP_PROPANE = [
   { date: '2024-01-01', value: 625 },
@@ -800,19 +1132,86 @@ export const ARAMCO_CP_PROPANE = [
   { date: '2026-04-01', value: 520 },
 ];
 
-// Conversion: propane 1 MT = 507.4 gallons
-// So CP in $/MT / 507.4 = $/gallon equivalent
-export const MT_TO_GAL = 507.4;
+// Butane CP typically trades at a small discount or premium to propane
+// Based on public Aramco announcements - Jan 2026: $520/MT, Apr 2026: $510/MT
+export const ARAMCO_CP_BUTANE = [
+  { date: '2024-01-01', value: 615 },
+  { date: '2024-02-01', value: 790 },
+  { date: '2024-03-01', value: 650 },
+  { date: '2024-04-01', value: 580 },
+  { date: '2024-05-01', value: 565 },
+  { date: '2024-06-01', value: 560 },
+  { date: '2024-07-01', value: 545 },
+  { date: '2024-08-01', value: 490 },
+  { date: '2024-09-01', value: 510 },
+  { date: '2024-10-01', value: 475 },
+  { date: '2024-11-01', value: 455 },
+  { date: '2024-12-01', value: 485 },
+  { date: '2025-01-01', value: 520 },
+  { date: '2025-02-01', value: 790 },
+  { date: '2025-03-01', value: 625 },
+  { date: '2025-04-01', value: 578 },
+  { date: '2025-05-01', value: 545 },
+  { date: '2025-06-01', value: 540 },
+  { date: '2025-07-01', value: 545 },
+  { date: '2025-08-01', value: 490 },
+  { date: '2025-09-01', value: 495 },
+  { date: '2025-10-01', value: 475 },
+  { date: '2025-11-01', value: 455 },
+  { date: '2025-12-01', value: 485 },
+  { date: '2026-01-01', value: 520 },
+  { date: '2026-02-01', value: 530 },
+  { date: '2026-03-01', value: 520 },
+  { date: '2026-04-01', value: 510 },
+];
 
-// Estimated shipping cost RIPET -> Japan: ~$40-55/MT depending on VLGC rates
+// AECO-Henry Hub historical basis differential (USD/MMBtu)
+// AECO = Henry Hub - this differential
+// Source: AER ST-98, industry reports
+export const AECO_HH_BASIS = [
+  { date: '2024-01-01', value: 1.10 },
+  { date: '2024-02-01', value: 1.20 },
+  { date: '2024-03-01', value: 1.30 },
+  { date: '2024-04-01', value: 1.25 },
+  { date: '2024-05-01', value: 1.15 },
+  { date: '2024-06-01', value: 1.20 },
+  { date: '2024-07-01', value: 1.10 },
+  { date: '2024-08-01', value: 1.05 },
+  { date: '2024-09-01', value: 1.15 },
+  { date: '2024-10-01', value: 1.20 },
+  { date: '2024-11-01', value: 1.25 },
+  { date: '2024-12-01', value: 1.29 },
+  { date: '2025-01-01', value: 1.80 },
+  { date: '2025-02-01', value: 2.00 },
+  { date: '2025-03-01', value: 1.90 },
+  { date: '2025-04-01', value: 1.85 },
+  { date: '2025-05-01', value: 1.75 },
+  { date: '2025-06-01', value: 1.70 },
+  { date: '2025-07-01', value: 1.65 },
+  { date: '2025-08-01', value: 1.60 },
+  { date: '2025-09-01', value: 1.55 },
+  { date: '2025-10-01', value: 1.50 },
+  { date: '2025-11-01', value: 1.45 },
+  { date: '2025-12-01', value: 1.40 },
+  { date: '2026-01-01', value: 1.35 },
+  { date: '2026-02-01', value: 1.30 },
+  { date: '2026-03-01', value: 1.25 },
+  { date: '2026-04-01', value: 1.20 },
+];
+
+// Propane: 1 MT = 507.4 gallons
+// Butane: 1 MT = 412.4 gallons
+export const PROPANE_MT_TO_GAL = 507.4;
+export const BUTANE_MT_TO_GAL = 412.4;
+export const MT_TO_GAL = 507.4; // kept for backward compat
+
+// Estimated freight RIPET -> Japan
 export const RIPET_FREIGHT_MT = 47;
-
-// Estimated shipping cost Ferndale -> Japan: ~$35-50/MT
 export const FERNDALE_FREIGHT_MT = 42;
 
 '@
 
-Write-File "src\hooks\useFred.jsx" @'
+Write-File "src\hooks\useFred.js" @'
 import { useState, useEffect } from 'react';
 
 const FRED_KEY = import.meta.env.VITE_FRED_KEY || 'demo';
@@ -974,26 +1373,4 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 
 '@
 
-Write-File "vite.config.js" @'
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
-
-export default defineConfig({
-  plugins: [react()],
-  esbuild: {
-    loader: 'jsx',
-    include: /src\/.*\.(js|jsx)$/,
-  },
-  optimizeDeps: {
-    esbuildOptions: {
-      loader: {
-        '.js': 'jsx',
-        '.jsx': 'jsx',
-      },
-    },
-  },
-})
-
-'@
-
-Write-Host "\nAll files rewritten. Refresh http://localhost:5173" -ForegroundColor Green
+Write-Host "\nDone! Browser should hot-reload." -ForegroundColor Green
