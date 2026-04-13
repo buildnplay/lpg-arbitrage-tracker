@@ -43,7 +43,7 @@ export default function CPHistory() {
 
   return (
     <div style={s.card}>
-      <div style={s.title}>Saudi Aramco CP â€” propane ($/MT)</div>
+      <div style={s.title}>Saudi Aramco CP -- propane ($/MT)</div>
       {recent.map((d, i) => {
         const prev = ARAMCO_CP_PROPANE[ARAMCO_CP_PROPANE.length - 1 - i - 1];
         const change = prev ? d.value - prev.value : null;
