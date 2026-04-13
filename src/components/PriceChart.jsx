@@ -163,7 +163,7 @@ export default function PriceChart({ propaneData, hhData, fxData, loading }) {
 
   return (
     <div style={s.card}>
-      <div style={s.title}>Historical price analysis â€” trailing 18 months</div>
+      <div style={s.title}>Historical price analysis -- trailing 18 months</div>
       <div style={s.tabs}>
         {Object.entries(charts).map(([k, v]) => (
           <button
